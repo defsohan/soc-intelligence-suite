@@ -1,0 +1,23 @@
+# SOC Intelligence Suite - Primary Configuration
+logging:
+  level: INFO
+
+inputs:
+  wazuh_alerts: examples/sample_wazuh_alerts.json
+  suricata_eve: examples/sample_suricata_eve.json
+
+normalization:
+  dedup_window_seconds: 60
+  rules_mapping_path: config/rules_mapping.json
+
+correlation:
+  window_seconds: 300        # 5-minute IP correlation window
+  min_events_for_incident: 3 # Minimum single-source events from same IP
+  cross_source_min_events: 2 # Minimum events when Wazuh + Suricata both alert on same IP
+
+output:
+  incidents_jsonl: output/incidents.jsonl
+
+notifications:
+  telegram_enabled: false    # Set to true and configure .env to enable Telegram alerts
+  min_severity: HIGH

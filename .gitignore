@@ -1,0 +1,29 @@
+# Python bytecode & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+
+# Secrets & local configs
+.env
+*.ini
+!*.ini.example
+config/threat_intel.conf
+
+# Runtime outputs, SQLite caches & raw production logs
+output/*.jsonl
+*.db
+*.sqlite3
+*.log
+alerts.json
+eve.json
+
+# OS / IDE artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

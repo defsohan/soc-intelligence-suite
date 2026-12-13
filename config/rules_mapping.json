@@ -1,0 +1,45 @@
+{
+  "wazuh_overrides": {
+    "5712": {
+      "severity": "HIGH",
+      "category": "ssh_brute_force"
+    },
+    "554": {
+      "severity": "MEDIUM",
+      "category": "file_integrity"
+    },
+    "61603": {
+      "severity": "HIGH",
+      "category": "sysmon_process_creation"
+    }
+  },
+  "suricata_overrides": {
+    "2001219": {
+      "severity": "HIGH",
+      "mitre_tactics": [
+        "Credential Access"
+      ],
+      "mitre_techniques": [
+        "T1110.001"
+      ]
+    },
+    "2010935": {
+      "severity": "MEDIUM",
+      "mitre_tactics": [
+        "Discovery"
+      ],
+      "mitre_techniques": [
+        "T1046"
+      ]
+    },
+    "2006445": {
+      "severity": "HIGH",
+      "mitre_tactics": [
+        "Initial Access"
+      ],
+      "mitre_techniques": [
+        "T1190"
+      ]
+    }
+  }
+}
