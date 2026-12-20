@@ -1,122 +1,102 @@
-# SOC Intelligence Suite — Python-Based Security Monitoring & Threat Detection
+<div align="center">
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
-![SIEM](https://img.shields.io/badge/SIEM-Wazuh-00a9e0)
-![NIDS](https://img.shields.io/badge/NIDS-Suricata-orange)
-![License](https://img.shields.io/badge/License-MIT-green)
-![Status](https://img.shields.io/badge/Status-Active%20Development-yellow)
+# SOC Intelligence Suite
 
-## 1. Project Overview
-**SOC Intelligence Suite** is a modular, Python-based security monitoring and event correlation pipeline built to bridge Host-based Intrusion Detection (**Wazuh `alerts.json`**) and Network-based Intrusion Detection (**Suricata `eve.json`**). It ingests raw JSONL security telemetry, normalizes events into a unified schema, suppresses duplicate alert bursts, correlates activity by source IP within a rolling 5-minute window, generates structured JSONL incidents, and supports optional Telegram alerting.
+**Modular Python Pipeline for Cross-Layer Threat Correlation (Wazuh SIEM + Suricata NIDS)**
 
-## 2. Project Objectives
-- Automate multi-source ingestion of Wazuh SIEM and Suricata NIDS logs.
-- Reduce analyst alert fatigue via fingerprint-based event deduplication.
-- Detect multi-stage and cross-layer attacks through 5-minute IP-based correlation.
-- Produce structured `.jsonl` incident artifacts compatible with SIEM, Loki/Grafana, and SOAR workflows.
-- Maintain clean engineering practices: zero hardcoded secrets, environment-based configuration, sanitized sample telemetry, and automated tests.
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.10%2B-0D1117?style=for-the-badge&logo=python&logoColor=38BDF8" />
+  <img src="https://img.shields.io/badge/SIEM-Wazuh-0D1117?style=for-the-badge&color=38BDF8&labelColor=111827" />
+  <img src="https://img.shields.io/badge/NIDS-Suricata-0D1117?style=for-the-badge&color=F97316&labelColor=111827" />
+  <img src="https://img.shields.io/badge/MITRE-ATT%26CK-0D1117?style=for-the-badge&color=A855F7&labelColor=111827" />
+  <img src="https://img.shields.io/badge/License-MIT-0D1117?style=for-the-badge&color=22C55E&labelColor=111827" />
+</p>
 
-## 3. Key Features
-- **Wazuh `alerts.json` Ingestion:** Resilient JSONL parsing that skips malformed lines without crashing.
-- **Suricata `eve.json` Ingestion:** Automatic filtering to extract actionable `alert` events while ignoring non-alert telemetry (`flow`, `dns`, `http`, `stats`).
-- **Log Normalization & Deduplication:** Standardizes timestamps (UTC), severity tiers (`LOW` to `CRITICAL`), MITRE ATT&CK tags, and SHA-256 fingerprints with a configurable 60-second deduplication window.
-- **5-Minute IP-Based Correlation:** Clusters alerts per source IP within a rolling 300-second window and escalates severity when both Wazuh and Suricata corroborate the same attacker IP.
-- **JSONL Incident Generation:** Outputs structured incident records containing timelines, targeted hosts, triggered rules, MITRE mappings, and supporting events.
-- **Optional Telegram Notifications:** Dispatches HTML-formatted high-severity incident alerts using environment-injected credentials.
+<p align="center">
+  <a href="#architecture">Architecture</a> •
+  <a href="#correlation--severity-logic">Correlation Logic</a> •
+  <a href="#quick-start">Quick Start</a> •
+  <a href="#walkthrough-cross-layer-ssh-brute-force">Sample Incident</a> •
+  <a href="#status--roadmap">Status & Roadmap</a>
+</p>
 
-## 4. System Architecture
+</div>
+
+---
+
+## Why This Exists
+
+In a typical SOC environment, **host telemetry (Wazuh)** and **network telemetry (Suricata)** fire independently. A single attacker scanning SSH and launching a brute-force campaign can trigger dozens of disconnected alerts across both tools—causing alert fatigue and hiding the full attack timeline.
+
+**SOC Intelligence Suite** bridges that gap. It ingests raw JSONL logs from both Wazuh (`alerts.json`) and Suricata (`eve.json`), normalizes them into a unified schema, suppresses duplicate alert bursts, correlates activity by source IP over a rolling 5-minute window, and outputs structured `.jsonl` incidents ready for SIEM ingestion, Loki/Grafana dashboards, or Telegram alerting.
+
+---
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    W[Wazuh alerts.json] --> WI[Wazuh Ingestor]
-    S[Suricata eve.json] --> SI[Suricata Ingestor]
-    WI --> N[Normalizer & Deduplicator]
-    SI --> N
-    N --> C[5-Min IP Correlation Engine]
-    C --> J[(incidents.jsonl)]
-    C --> T[Optional Telegram Notifier]
+    subgraph Telemetry["Telemetry Sources"]
+        W["Wazuh<br/>alerts.json"]
+        S["Suricata<br/>eve.json"]
+    end
+
+    subgraph Pipeline["SOC Intelligence Suite Pipeline"]
+        WI["Wazuh Ingestor<br/>(Fault-Tolerant JSONL)"]
+        SI["Suricata Ingestor<br/>(Alert-Only Filter)"]
+        N["Normalizer & Deduplicator<br/>(UTC • MITRE • SHA-256 / 60s)"]
+        C["Correlation Engine<br/>(Rolling 300s IP Window)"]
+    end
+
+    subgraph Output["Incident Output & Alerting"]
+        J[("incidents.jsonl<br/>SIEM / Loki Ready")]
+        T["Telegram Notifier<br/>(Optional HTML Alerts)"]
+    end
+
+    W --> WI --> N
+    S --> SI --> N
+    N --> C
+    C --> J
+    C --> T
 ```
 
-See [`docs/architecture.md`](docs/architecture.md) for detailed module design and troubleshooting.
+> Deep-dive module specifications and troubleshooting notes are documented in [`docs/architecture.md`](docs/architecture.md) and [`docs/project-overview.md`](docs/project-overview.md).
 
-## 5. Technology Stack
-- **Language:** Python 3.10+
-- **Telemetry Sources:** Wazuh SIEM (`alerts.json`), Suricata NIDS (`eve.json`)
-- **Configuration:** YAML (`PyYAML` with stdlib fallback), JSON, INI, `.env`
-- **Notifications:** Telegram Bot API (`requests`)
-- **Testing:** Python `unittest` / `pytest`
+---
 
-## 6. Repository Structure
+## Correlation & Severity Logic
 
-```text
-soc-intelligence-suite/
-├── README.md
-├── LICENSE
-├── .gitignore
-├── .env.example
-├── requirements.txt
-├── main.py
-├── config/
-│   ├── config.yaml
-│   ├── rules_mapping.json
-│   └── threat_intel.ini.example
-├── docs/
-│   ├── architecture.md
-│   └── project-overview.md
-├── examples/
-│   ├── sample_wazuh_alerts.json
-│   ├── sample_suricata_eve.json
-│   └── sample_incidents.jsonl
-├── src/
-│   ├── ingestion/
-│   │   ├── wazuh_ingestor.py
-│   │   └── suricata_ingestor.py
-│   ├── normalization/
-│   │   ├── normalizer.py
-│   │   └── deduplicator.py
-│   ├── correlation/
-│   │   └── correlator.py
-│   ├── detection/
-│   │   └── incident_writer.py
-│   ├── notifications/
-│   │   └── telegram_notifier.py
-│   └── utils/
-│       ├── config_loader.py
-│       └── logger.py
-└── tests/
-    ├── test_ingestion.py
-    ├── test_normalization.py
-    ├── test_correlation.py
-    └── test_end_to_end.py
-```
+| Stage | Behavior | Operational Benefit |
+| :--- | :--- | :--- |
+| **Resilient Ingestion** | Streams JSONL line-by-line; skips malformed records safely; filters Suricata `eve.json` to actionable `alert` events only (drops `flow`, `dns`, `http`, `stats`). | Prevents pipeline crashes on noisy production logs and cuts non-actionable noise. |
+| **Normalization** | Standardizes timestamps to UTC, maps severity tiers (`LOW` → `CRITICAL`), extracts MITRE ATT&CK tactics/techniques, and computes a SHA-256 event fingerprint. | Creates one consistent schema across HIDS and NIDS tools. |
+| **Deduplication** | Suppresses identical event fingerprints within a configurable **60-second** window. | Eliminates repetitive alert floods during brute-force or scan bursts. |
+| **Cross-Source Correlation** | Clusters alerts by `src_ip` across a rolling **300-second (5-minute)** window and **escalates severity** when both Wazuh and Suricata corroborate the same IP. | Converts fragmented low/medium alerts into high-confidence, multi-stage incidents. |
+| **Structured Output** | Writes machine-readable `.jsonl` incidents with timelines, targeted hosts, unique rules, MITRE mappings, and optional HTML Telegram notifications. | Drops directly into Grafana/Loki, Elastic, or downstream SOAR workflows. |
 
-## 7. Installation Instructions
+---
+
+## Quick Start
+
+### 1. Clone & Set Up Environment
 
 ```bash
-git clone https://github.com/defsohan/soc-intelligence-suite.git
+git clone [https://github.com/defsohan/soc-intelligence-suite.git](https://github.com/defsohan/soc-intelligence-suite.git)
 cd soc-intelligence-suite
 python3 -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-## 8. Configuration Guide
-1. Review `config/config.yaml` to adjust log paths, deduplication window (`60s`), and correlation window (`300s`).
-2. Customize severity or MITRE overrides in `config/rules_mapping.json`.
-3. For optional Telegram notifications, copy `.env.example` to `.env` and populate your bot credentials locally:
-   ```bash
-   cp .env.example .env
-   ```
+### 2. Run on Included Sanitized Samples
 
-## 9. How to Run the Project
-
-Run against the included sanitized sample logs:
+Test the full pipeline immediately without needing a live SIEM sensor:
 
 ```bash
 python3 main.py --config config/config.yaml
 ```
 
-Override input/output paths on a live Linux SOC sensor:
+### 3. Run on Live Linux SOC Sensor Logs
 
 ```bash
 python3 main.py \
@@ -126,19 +106,95 @@ python3 main.py \
   --notify
 ```
 
-## 10. Sample Input Logs (Sanitized RFC 5737 IPs)
+### CLI Arguments Reference
+
+| Argument | Description | Default / Example |
+| :--- | :--- | :--- |
+| `--config` | Path to main YAML pipeline configuration | `config/config.yaml` |
+| `--wazuh` | Override Wazuh `alerts.json` input path | `/var/ossec/logs/alerts/alerts.json` |
+| `--suricata` | Override Suricata `eve.json` input path | `/var/log/suricata/eve.json` |
+| `--output` | Override destination path for generated incidents | `output/incidents.jsonl` |
+| `--notify` | Enable optional HTML Telegram alert delivery | Disabled by default |
+
+### Configuration & Secrets Hygiene
+
+- **`config/config.yaml`** — Tune log paths, deduplication window (`60s`), and correlation window (`300s`).
+- **`config/rules_mapping.json`** — Override default rule severities and MITRE ATT&CK technique mappings.
+- **`.env` (Local Only)** — Never commit credentials. Copy the template to enable Telegram alerts:
+  ```bash
+  cp .env.example .env
+  ```
+
+---
+
+## Walkthrough: Cross-Layer SSH Brute-Force
+
+In the included sample dataset (using sanitized RFC 5737 IPs), a simulated attacker (`203.0.113.45`) performs SSH reconnaissance followed by credential brute-forcing against `soc-lab-manager` (`10.10.20.10`):
+
+1. **`10:00:02Z` (Suricata `SID:2001219`)** — `ET SCAN Potential SSH Scan` detected on `ubuntu-sensor-01`.
+2. **`10:00:05Z – 10:00:48Z` (Wazuh `5710`, `5503`, `5760`)** — Invalid user probe, PAM failure, and SSH authentication failures logged on `soc-lab-manager`.
+3. **`10:01:05Z` (Suricata `SID:2003068`)** — `ET SCAN LibSSH Based Frequent SSH Connections Likely BruteForce Attack`.
+4. **`10:01:15Z` (Wazuh `5712`)** — `sshd: brute force trying to get access to the system.`
+
+Instead of paging an analyst 6 separate times, the engine correlates all 6 events within **72.94 seconds** across both sensors into **1 `CRITICAL` incident (`INC-006D316C3D`)** mapped to `T1110`, `T1110.001`, and `T1021.004`.
+
+<details>
+<summary><b>View Sample Input Telemetry (Wazuh & Suricata JSON)</b></summary>
 
 **Wazuh (`examples/sample_wazuh_alerts.json`):**
 ```json
-{"timestamp": "2026-12-10T10:01:15.050+0000", "rule": {"level": 10, "description": "sshd: brute force trying to get access to the system.", "id": "5712", "mitre": {"id": ["T1110"], "tactic": ["Credential Access"]}, "groups": ["syslog", "sshd", "authentication_failures"]}, "agent": {"id": "000", "name": "soc-lab-manager", "ip": "10.10.20.10"}, "data": {"srcip": "203.0.113.45", "dstport": "22", "srcuser": "root"}}
+{
+  "timestamp": "2026-12-10T10:01:15.050+0000",
+  "rule": {
+    "level": 10,
+    "description": "sshd: brute force trying to get access to the system.",
+    "id": "5712",
+    "mitre": {
+      "id": ["T1110"],
+      "tactic": ["Credential Access"]
+    },
+    "groups": ["syslog", "sshd", "authentication_failures"]
+  },
+  "agent": {
+    "id": "000",
+    "name": "soc-lab-manager",
+    "ip": "10.10.20.10"
+  },
+  "data": {
+    "srcip": "203.0.113.45",
+    "dstport": "22",
+    "srcuser": "root"
+  }
+}
 ```
 
 **Suricata (`examples/sample_suricata_eve.json`):**
 ```json
-{"timestamp": "2026-12-10T10:00:02.110000+0000", "event_type": "alert", "host": "ubuntu-sensor-01", "src_ip": "203.0.113.45", "src_port": 51422, "dest_ip": "10.10.20.10", "dest_port": 22, "proto": "TCP", "alert": {"action": "allowed", "gid": 1, "signature_id": 2001219, "rev": 20, "signature": "ET SCAN Potential SSH Scan", "category": "Attempted Information Leak", "severity": 2}}
+{
+  "timestamp": "2026-12-10T10:00:02.110000+0000",
+  "event_type": "alert",
+  "host": "ubuntu-sensor-01",
+  "src_ip": "203.0.113.45",
+  "src_port": 51422,
+  "dest_ip": "10.10.20.10",
+  "dest_port": 22,
+  "proto": "TCP",
+  "alert": {
+    "action": "allowed",
+    "gid": 1,
+    "signature_id": 2001219,
+    "rev": 20,
+    "signature": "ET SCAN Potential SSH Scan",
+    "category": "Attempted Information Leak",
+    "severity": 2
+  }
+}
 ```
 
-## 11. Sample Output Incident (`examples/sample_incidents.jsonl`)
+</details>
+
+<details>
+<summary><b>View Generated Correlated Incident (<code>examples/sample_incidents.jsonl</code>)</b></summary>
 
 ```json
 {
@@ -146,26 +202,13 @@ python3 main.py \
   "correlation_type": "cross_source_ip_correlation",
   "severity": "CRITICAL",
   "src_ip": "203.0.113.45",
-  "target_hosts": [
-    "soc-lab-manager",
-    "ubuntu-sensor-01"
-  ],
-  "sources": [
-    "suricata",
-    "wazuh"
-  ],
+  "target_hosts": ["soc-lab-manager", "ubuntu-sensor-01"],
+  "sources": ["suricata", "wazuh"],
   "first_seen": "2026-12-10T10:00:02Z",
   "last_seen": "2026-12-10T10:01:15Z",
   "window_duration_seconds": 72.94,
   "event_count": 6,
-  "unique_rules": [
-    "5503",
-    "5710",
-    "5712",
-    "5760",
-    "SID:2001219",
-    "SID:2003068"
-  ],
+  "unique_rules": ["5503", "5710", "5712", "5760", "SID:2001219", "SID:2003068"],
   "signatures": [
     "ET SCAN LibSSH Based Frequent SSH Connections Likely BruteForce Attack",
     "ET SCAN Potential SSH Scan",
@@ -174,15 +217,8 @@ python3 main.py \
     "sshd: authentication failed.",
     "sshd: brute force trying to get access to the system."
   ],
-  "mitre_tactics": [
-    "Credential Access",
-    "Lateral Movement"
-  ],
-  "mitre_techniques": [
-    "T1021.004",
-    "T1110",
-    "T1110.001"
-  ],
+  "mitre_tactics": ["Credential Access", "Lateral Movement"],
+  "mitre_techniques": ["T1021.004", "T1110", "T1110.001"],
   "summary": "Correlated 6 security events from 203.0.113.45 across suricata, wazuh targeting soc-lab-manager, ubuntu-sensor-01 within 72.94s (6 unique rules).",
   "events": [
     {
@@ -237,7 +273,36 @@ python3 main.py \
 }
 ```
 
-## 12. Testing Instructions
+</details>
+
+---
+
+## Repository Structure
+
+```text
+soc-intelligence-suite/
+├── main.py                        # CLI entry point & pipeline orchestration
+├── config/
+│   ├── config.yaml                # Ingestion paths & correlation window settings
+│   ├── rules_mapping.json         # Severity & MITRE ATT&CK enrichment overrides
+│   └── threat_intel.ini.example   # Template for future Threat Intel API integration
+├── src/
+│   ├── ingestion/                 # Wazuh & Suricata JSONL parsers
+│   ├── normalization/             # Schema standardization & 60s SHA-256 deduplicator
+│   ├── correlation/               # Rolling 5-minute IP correlation engine
+│   ├── detection/                 # Structured JSONL incident writer
+│   ├── notifications/             # Optional Telegram HTML alert dispatcher
+│   └── utils/                     # Config loader & structured logging
+├── examples/                      # Sanitized RFC 5737 sample logs & incident output
+├── tests/                         # Unit & end-to-end test suite
+└── docs/                          # Architecture specs & project overview
+```
+
+---
+
+## Testing
+
+The repository includes unit tests for ingestion, normalization, and correlation, alongside an end-to-end pipeline test:
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -245,26 +310,45 @@ python3 -m unittest discover -s tests -v
 pytest -v
 ```
 
-## 13. Screenshots (Placeholders)
-- `docs/screenshots/pipeline-execution.png` — *CLI execution & correlation summary*
-- `docs/screenshots/grafana-dashboard.png` — *Grafana SOC observability & incident view*
-- `docs/screenshots/telegram-alert.png` — *Sample Telegram incident notification*
+---
 
-## 14. Current Implementation Status
-- **Implemented:** Wazuh `alerts.json` ingestion, Suricata `eve.json` alert filtering, event normalization, fingerprint deduplication, 5-minute IP sliding-window correlation, JSONL incident output, optional Telegram alerting, and unit/end-to-end test suite.
-- **Partially Implemented:** Threat intelligence configuration template (`config/threat_intel.ini.example`).
-- **Planned:** Real-time file tailing daemon mode, automated AbuseIPDB/VirusTotal enrichment inside the correlation pipeline, SQLite state persistence across restarts, and Wazuh Active Response SOAR hooks.
+## Status & Roadmap
 
-## 15. Known Limitations
-- Batch file processing only (does not yet continuously tail rotating log files in daemon mode).
-- In-memory deduplication and correlation state (not persisted across separate runs).
-- Correlation is currently keyed strictly on `src_ip` (host-only events without an external source IP are skipped during IP correlation).
+### Current Engineering Status
 
-## 16. Future Development Roadmap
-1. Add continuous tailing/streaming mode with file inode tracking for log rotation.
-2. Integrate AbuseIPDB & VirusTotal enrichment with SQLite caching into the core pipeline.
-3. Add interactive Telegram SOAR actions (`Block IP` / `Whitelist IP`) via Wazuh REST API.
-4. Ship JSONL incidents into Loki + Grafana dashboards for real-time triage.
+| Component | Status | Notes |
+| :--- | :---: | :--- |
+| Wazuh `alerts.json` & Suricata `eve.json` Ingestion | Implemented | Fault-tolerant JSONL parsing & Suricata alert filtering |
+| Normalization & 60s Fingerprint Deduplication | Implemented | UTC timestamps, MITRE tags, SHA-256 hashing |
+| 5-Minute Cross-Source IP Correlation | Implemented | Auto-escalates severity on HIDS + NIDS corroboration |
+| JSONL Incident Writer & Optional Telegram Alerts | Implemented | Environment-injected credentials via `.env` |
+| Unit & End-to-End Test Suite | Implemented | Compatible with `unittest` and `pytest` |
+| Threat Intelligence Integration | Planned | Config scaffold (`config/threat_intel.ini.example`) ready |
+| Daemon / Live File Tailing Mode | Planned | Currently batch file processing only |
 
-## 17. Disclaimer & Authorized-Use Statement
-This project is developed strictly for **educational, lab-based SOC monitoring, and authorized defensive security operations**. Sample logs contain exclusively synthetic hostnames and RFC 5737 documentation IP addresses (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`). Never deploy monitoring or active-response tools on systems without explicit authorization.
+### Known Limitations (Current Release)
+- **Batch Execution Only:** Processes log files per run; continuous tailing with inode-aware log rotation tracking is planned.
+- **In-Memory State:** Deduplication and correlation windows do not persist across separate invocations yet.
+- **IP-Keyed Correlation:** Correlation currently pivots strictly on `src_ip`; host-only events lacking an external source IP are not grouped in IP correlation.
+
+### Next Milestones
+- [ ] Continuous streaming/tailing daemon mode with log-rotation inode tracking.
+- [ ] Automated AbuseIPDB & VirusTotal enrichment with SQLite TTL caching inside the pipeline.
+- [ ] Interactive Telegram SOAR actions (`Block IP` / `Whitelist IP`) via Wazuh REST API.
+- [ ] Native Promtail/Loki shipping config & Grafana incident dashboard JSON.
+
+<!--
+Uncomment once screenshots are added to docs/screenshots/:
+## Visual Preview
+| CLI Correlation Summary | Grafana Incident View | Telegram Alert |
+| :---: | :---: | :---: |
+| ![CLI](docs/screenshots/pipeline-execution.png) | ![Grafana](docs/screenshots/grafana-dashboard.png) | ![Telegram](docs/screenshots/telegram-alert.png) |
+-->
+
+---
+
+## Authorized Use & OPSEC Notice
+
+Developed strictly for **defensive security engineering, SOC lab research, and authorized monitoring environments**. All sample telemetry in `examples/` uses synthetic hostnames and RFC 5737 documentation IP ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`). Never deploy monitoring or active-response tooling on infrastructure without explicit written authorization.
+
+Licensed under the [MIT License](LICENSE).
